@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import {
   Play, CheckCircle2, ExternalLink, MessageCircle, Globe,
-  UserPlus, Calendar, Gift, X, Wifi, WifiOff, RefreshCw
+  UserPlus, Calendar, Gift, X, WifiOff, RefreshCw
 } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -33,18 +33,6 @@ const SLOTS_PER_BATCH = 5
 const wheelPrizes = ["$0.10", "$0.50", "$1.00", "$0.25", "$5.00", "$0.05", "$10.00", "$0.15"]
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   MessageCircle, Globe, UserPlus, Calendar, Play, Gift,
-}
-
-const NETWORK_LABELS: Record<string, { name: string; logo: string; color: string }> = {
-  monetag:    { name: "Monetag",              logo: "💰", color: "from-yellow-600 to-amber-700" },
-  admob:      { name: "Google AdMob",         logo: "🟢", color: "from-green-600 to-emerald-700" },
-  unity:      { name: "Unity Ads",            logo: "🎮", color: "from-gray-600 to-slate-700" },
-  applovin:   { name: "AppLovin MAX",         logo: "🔷", color: "from-blue-600 to-indigo-700" },
-  ironsource: { name: "ironSource",           logo: "🟠", color: "from-orange-600 to-amber-700" },
-  facebook:   { name: "Meta Audience",        logo: "🔵", color: "from-blue-700 to-blue-900" },
-  vungle:     { name: "Vungle",               logo: "🟣", color: "from-purple-600 to-violet-700" },
-  chartboost: { name: "Chartboost",           logo: "📊", color: "from-red-600 to-rose-700" },
-  mintegral:  { name: "Mintegral",            logo: "🟡", color: "from-yellow-500 to-orange-600" },
 }
 
 function formatTime(s: number) {
@@ -99,6 +87,14 @@ function useMonetagRewarded(zoneId: string | null) {
 
 // ─── Ad Slot Card ───────────────────────────────────────────────────────────
 
+const SLOT_STYLES = [
+  { gradient: "from-blue-600 to-purple-700",   label: "إعلان حصري" },
+  { gradient: "from-emerald-600 to-teal-700",  label: "فيديو مدفوع" },
+  { gradient: "from-orange-600 to-red-700",    label: "إعلان مميز" },
+  { gradient: "from-pink-600 to-rose-700",     label: "فيديو حصري" },
+  { gradient: "from-violet-600 to-indigo-700", label: "إعلان رقمي" },
+]
+
 function AdSlotCard({
   slotIndex, network, reward, isWatched, isWatching, onClick
 }: {
@@ -109,37 +105,22 @@ function AdSlotCard({
   isWatching: boolean
   onClick: () => void
 }) {
-  const info = network ? NETWORK_LABELS[network.networkId] : null
-  const gradients = [
-    "from-blue-600 to-purple-700",
-    "from-emerald-600 to-teal-700",
-    "from-orange-600 to-red-700",
-    "from-pink-600 to-rose-700",
-    "from-violet-600 to-indigo-700",
-  ]
-  const bg = info?.color ?? gradients[slotIndex % gradients.length]
+  const style = SLOT_STYLES[slotIndex % SLOT_STYLES.length]
 
   return (
     <Card className={cn("glass-card overflow-hidden transition-opacity", isWatched && "opacity-55")}>
       <CardContent className="p-0">
         <div className="flex gap-3">
           {/* Thumbnail */}
-          <div className={cn("relative h-24 w-32 flex-shrink-0 bg-gradient-to-br", bg)}>
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
-              <span className="text-3xl">{info?.logo ?? "📺"}</span>
-              {info && (
-                <span className="text-[9px] text-white/80 font-medium px-1 text-center leading-tight">
-                  {info.name}
-                </span>
-              )}
+          <div className={cn("relative h-24 w-32 flex-shrink-0 bg-gradient-to-br", style.gradient)}>
+            <div className="absolute inset-0 flex items-center justify-center">
+              <Play className="h-10 w-10 text-white/80" fill="white" />
             </div>
-            {/* Watched check */}
             {isWatched && (
               <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
                 <CheckCircle2 className="h-9 w-9 text-green-400" />
               </div>
             )}
-            {/* Duration badge */}
             <div className="absolute bottom-1 right-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white">
               0:30
             </div>
@@ -148,12 +129,8 @@ function AdSlotCard({
           {/* Info */}
           <div className="flex flex-1 flex-col justify-between py-2 pr-3">
             <div>
-              <h3 className="font-medium text-foreground">
-                {network ? `${info?.name ?? network.networkId} Ad` : "إعلان مدفوع"}
-              </h3>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {network ? "شاهد الإعلان واكسب USDT" : "لا توجد شبكة إعلانية مضبوطة"}
-              </p>
+              <h3 className="font-medium text-foreground">{style.label}</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">شاهد الفيديو واكسب USDT</p>
               <p className="mt-1 text-sm font-semibold text-primary">+${reward.toFixed(2)} USDT</p>
             </div>
             <Button
@@ -169,7 +146,7 @@ function AdSlotCard({
               disabled={isWatched || isWatching || !network}
               onClick={onClick}
             >
-              {isWatched ? "تمت المشاهدة" : isWatching ? "جارٍ التشغيل..." : "شاهد الإعلان"}
+              {isWatched ? "تمت المشاهدة" : isWatching ? "جارٍ التشغيل..." : "شاهد الآن"}
             </Button>
           </div>
         </div>
@@ -377,18 +354,11 @@ export function EarnScreen() {
             </Badge>
           </div>
 
-          {/* Active network indicator */}
-          {!configLoading && (
-            <div className={cn(
-              "flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium",
-              primaryNetwork
-                ? "bg-green-500/10 text-green-400 border border-green-500/20"
-                : "bg-muted/40 text-muted-foreground border border-border"
-            )}>
-              {primaryNetwork
-                ? <><Wifi className="h-3.5 w-3.5" /><span>{NETWORK_LABELS[primaryNetwork.networkId]?.name ?? primaryNetwork.networkId} · متصل</span></>
-                : <><WifiOff className="h-3.5 w-3.5" /><span>لا توجد شبكة إعلانية · اضبطها من الأدمن</span></>
-              }
+          {/* No-network warning (only shown when nothing is configured) */}
+          {!configLoading && !primaryNetwork && (
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium bg-muted/40 text-muted-foreground border border-border">
+              <WifiOff className="h-3.5 w-3.5" />
+              <span>الإعلانات غير متاحة حالياً · حاول لاحقاً</span>
             </div>
           )}
 
@@ -584,23 +554,20 @@ export function EarnScreen() {
           ) : (
             /* Ad playing screen */
             <div className="flex flex-col">
-              {/* Network header */}
-              {primaryNetwork && (
-                <div className={cn(
-                  "flex items-center gap-3 px-5 py-4 bg-gradient-to-r",
-                  NETWORK_LABELS[primaryNetwork.networkId]?.color ?? "from-blue-700 to-purple-700"
-                )}>
-                  <span className="text-3xl">{NETWORK_LABELS[primaryNetwork.networkId]?.logo ?? "📺"}</span>
-                  <div>
-                    <p className="font-semibold text-white">{NETWORK_LABELS[primaryNetwork.networkId]?.name ?? primaryNetwork.networkId}</p>
-                    <p className="text-xs text-white/70">إعلان مدفوع · شاهد حتى النهاية</p>
-                  </div>
-                  <button onClick={handleCloseDialog}
-                    className="ml-auto p-1.5 rounded-full bg-black/30 hover:bg-black/50 transition-colors">
-                    <X className="h-4 w-4 text-white" />
-                  </button>
+              {/* Generic header */}
+              <div className="flex items-center gap-3 px-5 py-4 bg-gradient-to-r from-blue-700 to-purple-700">
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white/20">
+                  <Play className="h-5 w-5 text-white" fill="white" />
                 </div>
-              )}
+                <div>
+                  <p className="font-semibold text-white">فيديو مدفوع</p>
+                  <p className="text-xs text-white/70">شاهد حتى النهاية لتكسب مكافأتك</p>
+                </div>
+                <button onClick={handleCloseDialog}
+                  className="ml-auto p-1.5 rounded-full bg-black/30 hover:bg-black/50 transition-colors">
+                  <X className="h-4 w-4 text-white" />
+                </button>
+              </div>
 
               {/* Ad content area */}
               <div className="flex flex-col items-center justify-center py-10 px-6 gap-4">

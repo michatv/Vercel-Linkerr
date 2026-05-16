@@ -1,10 +1,3 @@
 {
-  "/api/admin/verify/route": "app/api/admin/verify/route.js",
-  "/api/admin/withdrawals/route": "app/api/admin/withdrawals/route.js",
-  "/api/admin/videos/route": "app/api/admin/videos/route.js",
-  "/api/admin/users/route": "app/api/admin/users/route.js",
-  "/api/admin/ad-networks/route": "app/api/admin/ad-networks/route.js",
-  "/api/earn/ad-config/route": "app/api/earn/ad-config/route.js",
-  "/page": "app/page.js",
-  "/admin/page": "app/admin/page.js"
+  "/page": "app/page.js"
 }
