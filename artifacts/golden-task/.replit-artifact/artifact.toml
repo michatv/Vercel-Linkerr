@@ -1,0 +1,26 @@
+kind = "web"
+previewPath = "/"
+title = "Golden Task"
+version = "1.0.0"
+id = "artifacts/golden-task"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 23428
+
+[services.development]
+run = "pnpm --filter @workspace/golden-task run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/golden-task", "run", "build" ]
+run = [ "pnpm", "--filter", "@workspace/golden-task", "run", "start" ]
+
+[services.env]
+PORT = "23428"
+BASE_PATH = "/"
