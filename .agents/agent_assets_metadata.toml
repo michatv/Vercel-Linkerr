@@ -6,3 +6,9 @@ id = "eR2uI5KZRLuMvjJn9KHjI"
 uri = "file://golden-task.tar.gz"
 type = "unspecified"
 title = "Golden Task — Vercel Package"
+
+[[outputs]]
+id = "J1oFWNnINFrRKWyklS9sL"
+uri = "file://golden-task.zip"
+type = "unspecified"
+title = "Golden Task — Vercel ZIP"
