@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "eR2uI5KZRLuMvjJn9KHjI"
+uri = "file://golden-task.tar.gz"
+type = "unspecified"
+title = "Golden Task — Vercel Package"
