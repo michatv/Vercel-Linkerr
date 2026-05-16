@@ -1,14 +1,17 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getConfigsWithPrefix } from "@/lib/config-store"
 
-// Public endpoint — returns active ad network info for the earn screen
-// Never exposes secret keys, only safe fields needed by the frontend
+// Fields exposed to the frontend (safe — no secret keys)
 const SAFE_FIELDS: Record<string, string[]> = {
-  monetag: ["zone_id", "publisher_id"],
-  adsense: ["client_id", "slot_id"],
-  adsterra: ["banner_key"],
-  propellerads: ["zone_id"],
-  custom: ["iframe_url", "vast_url"],
+  monetag:     ["siteId", "rewardedZoneId", "interstitialZoneId", "pushZoneId"],
+  admob:       ["appId", "rewardedUnitId"],
+  unity:       ["gameId", "rewardedPlacementId"],
+  applovin:    ["rewardedAdUnitId"],
+  ironsource:  ["appKey", "rewardedPlacementName"],
+  facebook:    ["appId", "rewardedPlacementId"],
+  vungle:      ["appId", "rewardedPlacementId"],
+  chartboost:  ["appId", "rewardedLocation"],
+  mintegral:   ["appId", "rewardedUnitId"],
 }
 
 async function getFromSupabase() {
@@ -26,7 +29,6 @@ async function getFromSupabase() {
 }
 
 export async function GET(_req: NextRequest) {
-  // Try Supabase first, fall back to local store
   const { data, error } = await getFromSupabase()
 
   let rows: { key: string; value: string }[] = []
@@ -36,7 +38,6 @@ export async function GET(_req: NextRequest) {
     rows = Object.entries(localData).map(([key, value]) => ({ key, value }))
   } else {
     rows = (data || []) as { key: string; value: string }[]
-    // Merge local configs
     const localData = getConfigsWithPrefix("adnet_")
     const supabaseKeys = new Set(rows.map((r) => r.key))
     for (const [key, value] of Object.entries(localData)) {
@@ -58,7 +59,6 @@ export async function GET(_req: NextRequest) {
       for (const k of safeKeys) {
         if (allFields[k]) safeFields[k] = allFields[k]
       }
-      // Only include if at least one safe field is present (means it was configured)
       if (Object.keys(safeFields).length > 0) {
         activeNetworks.push({ networkId, fields: safeFields })
       }

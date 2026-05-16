@@ -1,7 +1,10 @@
 "use client"
 
 import { useState, useEffect, useCallback, useRef } from "react"
-import { Play, CheckCircle2, ExternalLink, MessageCircle, Globe, UserPlus, Calendar, Gift, X, RefreshCw } from "lucide-react"
+import {
+  Play, CheckCircle2, ExternalLink, MessageCircle, Globe,
+  UserPlus, Calendar, Gift, X, Wifi, WifiOff, RefreshCw
+} from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Progress } from "@/components/ui/progress"
@@ -12,167 +15,286 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 import { useUser } from "@/context/user-context"
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+// ─── Types ─────────────────────────────────────────────────────────────────
 
-interface EarnVideo {
-  id: string
-  title: string
-  company: string
-  youtube_id: string | null
-  youtube_url: string
-  reward: number
-  duration: number
+interface AdNetwork {
+  networkId: string
+  fields: Record<string, string>
 }
 
 interface Task {
-  id: string
-  title: string
-  description: string
-  reward: number
-  icon: string
-  action_url: string | null
-  task_type: string
-  completed?: boolean
+  id: string; title: string; description: string; reward: number
+  icon: string; action_url: string | null; task_type: string; completed?: boolean
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+// ─── Constants ──────────────────────────────────────────────────────────────
 
+const SLOTS_PER_BATCH = 5
 const wheelPrizes = ["$0.10", "$0.50", "$1.00", "$0.25", "$5.00", "$0.05", "$10.00", "$0.15"]
-
 const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   MessageCircle, Globe, UserPlus, Calendar, Play, Gift,
+}
+
+const NETWORK_LABELS: Record<string, { name: string; logo: string; color: string }> = {
+  monetag:    { name: "Monetag",              logo: "💰", color: "from-yellow-600 to-amber-700" },
+  admob:      { name: "Google AdMob",         logo: "🟢", color: "from-green-600 to-emerald-700" },
+  unity:      { name: "Unity Ads",            logo: "🎮", color: "from-gray-600 to-slate-700" },
+  applovin:   { name: "AppLovin MAX",         logo: "🔷", color: "from-blue-600 to-indigo-700" },
+  ironsource: { name: "ironSource",           logo: "🟠", color: "from-orange-600 to-amber-700" },
+  facebook:   { name: "Meta Audience",        logo: "🔵", color: "from-blue-700 to-blue-900" },
+  vungle:     { name: "Vungle",               logo: "🟣", color: "from-purple-600 to-violet-700" },
+  chartboost: { name: "Chartboost",           logo: "📊", color: "from-red-600 to-rose-700" },
+  mintegral:  { name: "Mintegral",            logo: "🟡", color: "from-yellow-500 to-orange-600" },
 }
 
 function formatTime(s: number) {
   return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`
 }
 
-// ─── YouTube embed helper ─────────────────────────────────────────────────────
+// ─── Monetag ad injector ────────────────────────────────────────────────────
+// Injects Monetag's rewarded interstitial script and waits for completion.
+// Falls back to a timer if the ad network sends no postMessage event.
 
-function YoutubeEmbed({ videoId, autoplay }: { videoId: string; autoplay?: boolean }) {
-  const src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=${autoplay ? 1 : 0}&controls=1&rel=0&modestbranding=1`
+function useMonetagRewarded(zoneId: string | null) {
+  const injected = useRef(false)
+
+  const showAd = useCallback((onComplete: () => void, fallbackSeconds = 30) => {
+    if (!zoneId) { setTimeout(onComplete, fallbackSeconds * 1000); return }
+
+    // Load Monetag tag once
+    if (!injected.current) {
+      const s = document.createElement("script")
+      s.src = `https://vignette.top/tag.min.js?z=${zoneId}`
+      s.async = true
+      document.head.appendChild(s)
+      injected.current = true
+    }
+
+    // Fallback timer
+    const fallback = setTimeout(onComplete, fallbackSeconds * 1000)
+
+    // Listen for rewarded completion postMessage from Monetag
+    const handler = (evt: MessageEvent) => {
+      if (
+        evt.data === "rewarded" ||
+        evt.data?.type === "rewarded" ||
+        evt.data?.event === "rewardedAdCompleted" ||
+        evt.data?.action === "reward"
+      ) {
+        clearTimeout(fallback)
+        window.removeEventListener("message", handler)
+        onComplete()
+      }
+    }
+    window.addEventListener("message", handler)
+
+    return () => {
+      clearTimeout(fallback)
+      window.removeEventListener("message", handler)
+    }
+  }, [zoneId])
+
+  return { showAd }
+}
+
+// ─── Ad Slot Card ───────────────────────────────────────────────────────────
+
+function AdSlotCard({
+  slotIndex, network, reward, isWatched, isWatching, onClick
+}: {
+  slotIndex: number
+  network: AdNetwork | null
+  reward: number
+  isWatched: boolean
+  isWatching: boolean
+  onClick: () => void
+}) {
+  const info = network ? NETWORK_LABELS[network.networkId] : null
+  const gradients = [
+    "from-blue-600 to-purple-700",
+    "from-emerald-600 to-teal-700",
+    "from-orange-600 to-red-700",
+    "from-pink-600 to-rose-700",
+    "from-violet-600 to-indigo-700",
+  ]
+  const bg = info?.color ?? gradients[slotIndex % gradients.length]
+
   return (
-    <iframe
-      src={src}
-      className="absolute inset-0 h-full w-full"
-      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-      allowFullScreen
-      title="Company video"
-    />
+    <Card className={cn("glass-card overflow-hidden transition-opacity", isWatched && "opacity-55")}>
+      <CardContent className="p-0">
+        <div className="flex gap-3">
+          {/* Thumbnail */}
+          <div className={cn("relative h-24 w-32 flex-shrink-0 bg-gradient-to-br", bg)}>
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
+              <span className="text-3xl">{info?.logo ?? "📺"}</span>
+              {info && (
+                <span className="text-[9px] text-white/80 font-medium px-1 text-center leading-tight">
+                  {info.name}
+                </span>
+              )}
+            </div>
+            {/* Watched check */}
+            {isWatched && (
+              <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
+                <CheckCircle2 className="h-9 w-9 text-green-400" />
+              </div>
+            )}
+            {/* Duration badge */}
+            <div className="absolute bottom-1 right-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white">
+              0:30
+            </div>
+          </div>
+
+          {/* Info */}
+          <div className="flex flex-1 flex-col justify-between py-2 pr-3">
+            <div>
+              <h3 className="font-medium text-foreground">
+                {network ? `${info?.name ?? network.networkId} Ad` : "إعلان مدفوع"}
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {network ? "شاهد الإعلان واكسب USDT" : "لا توجد شبكة إعلانية مضبوطة"}
+              </p>
+              <p className="mt-1 text-sm font-semibold text-primary">+${reward.toFixed(2)} USDT</p>
+            </div>
+            <Button
+              size="sm"
+              className={cn(
+                "w-fit",
+                isWatched
+                  ? "bg-green-600 hover:bg-green-600 cursor-default"
+                  : network
+                  ? "primary-gradient"
+                  : "bg-muted text-muted-foreground cursor-not-allowed"
+              )}
+              disabled={isWatched || isWatching || !network}
+              onClick={onClick}
+            >
+              {isWatched ? "تمت المشاهدة" : isWatching ? "جارٍ التشغيل..." : "شاهد الإعلان"}
+            </Button>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
-// ─── Main component ───────────────────────────────────────────────────────────
+// ─── Main Screen ────────────────────────────────────────────────────────────
 
 export function EarnScreen() {
   const { telegramId, authHeaders, refreshWallet } = useUser()
 
-  // ── Video batch state ──
-  const [videos, setVideos] = useState<EarnVideo[]>([])
-  const [videosLoading, setVideosLoading] = useState(true)
-  const [currentPage, setCurrentPage] = useState(0)
-  const [nextPage, setNextPage] = useState(1)
-  const [hasMore, setHasMore] = useState(false)
-  const [watchedIds, setWatchedIds] = useState<Set<string>>(new Set())
-  const [allBatchWatched, setAllBatchWatched] = useState(false)
-  const [refreshing, setRefreshing] = useState(false)
+  // ── Ad network config ──
+  const [adConfig, setAdConfig] = useState<AdNetwork[]>([])
+  const [configLoading, setConfigLoading] = useState(true)
 
-  // ── Active video player ──
-  const [watchingVideo, setWatchingVideo] = useState<EarnVideo | null>(null)
-  const [timeRemaining, setTimeRemaining] = useState(0)
-  const [timerActive, setTimerActive] = useState(false)
-  const [earnedAmount, setEarnedAmount] = useState(0)
+  // ── Slots (5 per batch) ──
+  const [watchedSlots, setWatchedSlots] = useState<Set<number>>(new Set())
+  const [activeSlot, setActiveSlot] = useState<number | null>(null)
+  const [allDone, setAllDone] = useState(false)
+
+  // ── Video player dialog ──
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [timeRemaining, setTimeRemaining] = useState(30)
+  const [adRunning, setAdRunning] = useState(false)
   const [showReward, setShowReward] = useState(false)
+  const [earnedAmount] = useState(0.05)
   const timerRef = useRef<NodeJS.Timeout | null>(null)
+  const cleanupRef = useRef<(() => void) | null>(null)
 
-  // ── Tasks state ──
+  // ── Tasks ──
   const [tasks, setTasks] = useState<Task[]>([])
   const [tasksLoading, setTasksLoading] = useState(false)
   const [completingTask, setCompletingTask] = useState<string | null>(null)
   const [taskCompletedDialog, setTaskCompletedDialog] = useState(false)
   const [completedTaskReward, setCompletedTaskReward] = useState(0)
 
-  // ── Spin state ──
+  // ── Spin ──
   const [spinning, setSpinning] = useState(false)
   const [rotation, setRotation] = useState(0)
   const [spinsRemaining, setSpinsRemaining] = useState(3)
   const [wonPrize, setWonPrize] = useState<string | null>(null)
   const [showPrizeDialog, setShowPrizeDialog] = useState(false)
 
-  // ─── Fetch video batch ─────────────────────────────────────────────────────
+  // Primary active ad network
+  const primaryNetwork = adConfig[0] ?? null
+  const monetagZone = primaryNetwork?.networkId === "monetag"
+    ? (primaryNetwork.fields.rewardedZoneId ?? primaryNetwork.fields.interstitialZoneId ?? null)
+    : null
+  const { showAd: showMonetagAd } = useMonetagRewarded(monetagZone)
 
-  const fetchVideos = useCallback(async (page: number, isRefresh = false) => {
-    if (isRefresh) setRefreshing(true)
-    else setVideosLoading(true)
+  // ── Fetch ad config ──
+  const fetchAdConfig = useCallback(async () => {
+    setConfigLoading(true)
     try {
-      const res = await fetch(`/api/earn/videos?page=${page}`)
+      const res = await fetch("/api/earn/ad-config")
       const data = await res.json()
-      if (data.videos) {
-        setVideos(data.videos)
-        setCurrentPage(data.page ?? page)
-        setNextPage(data.nextPage ?? page + 1)
-        setHasMore(data.hasMore ?? false)
-        setWatchedIds(new Set())
-        setAllBatchWatched(false)
-      }
+      if (data.activeNetworks) setAdConfig(data.activeNetworks)
     } catch {}
-    setVideosLoading(false)
-    setRefreshing(false)
+    setConfigLoading(false)
   }, [])
 
-  useEffect(() => { fetchVideos(0) }, [fetchVideos])
+  useEffect(() => { fetchAdConfig() }, [fetchAdConfig])
 
-  // ─── Check if entire batch is watched ─────────────────────────────────────
-
+  // ── Check if batch complete ──
   useEffect(() => {
-    if (videos.length > 0 && watchedIds.size >= videos.length) {
-      setAllBatchWatched(true)
-    }
-  }, [watchedIds, videos])
+    if (watchedSlots.size >= SLOTS_PER_BATCH) setAllDone(true)
+  }, [watchedSlots])
 
-  // ─── Video timer ───────────────────────────────────────────────────────────
-
+  // ── Timer for ad countdown ──
   useEffect(() => {
-    if (timerActive && timeRemaining > 0) {
-      timerRef.current = setInterval(() => setTimeRemaining(p => p - 1), 1000)
-    } else if (timerActive && timeRemaining === 0 && watchingVideo) {
-      handleVideoComplete()
-    }
+    if (!adRunning) return
+    if (timeRemaining <= 0) { handleAdComplete(); return }
+    timerRef.current = setInterval(() => setTimeRemaining(p => p - 1), 1000)
     return () => { if (timerRef.current) clearInterval(timerRef.current) }
-  }, [timerActive, timeRemaining, watchingVideo])
+  }, [adRunning, timeRemaining])
 
-  const handleVideoComplete = useCallback(() => {
-    if (!watchingVideo) return
+  const handleAdComplete = useCallback(() => {
     if (timerRef.current) clearInterval(timerRef.current)
-    setTimerActive(false)
-    setEarnedAmount(watchingVideo.reward)
+    if (cleanupRef.current) cleanupRef.current()
+    setAdRunning(false)
     setShowReward(true)
-    setWatchedIds(prev => new Set([...prev, watchingVideo.id]))
+    if (activeSlot !== null) {
+      setWatchedSlots(prev => new Set([...prev, activeSlot]))
+    }
     refreshWallet()
     setTimeout(() => {
       setShowReward(false)
-      setWatchingVideo(null)
+      setDialogOpen(false)
+      setActiveSlot(null)
     }, 2500)
-  }, [watchingVideo, refreshWallet])
+  }, [activeSlot, refreshWallet])
 
-  const startWatching = (video: EarnVideo) => {
-    if (watchedIds.has(video.id)) return
-    setWatchingVideo(video)
-    setTimeRemaining(video.duration)
-    setTimerActive(true)
+  const handleWatchSlot = (slotIndex: number) => {
+    if (!primaryNetwork || watchedSlots.has(slotIndex)) return
+    setActiveSlot(slotIndex)
+    setTimeRemaining(30)
+    setAdRunning(true)
     setShowReward(false)
-    setEarnedAmount(0)
+    setDialogOpen(true)
+
+    // Trigger the real ad network
+    if (primaryNetwork.networkId === "monetag" && monetagZone) {
+      const cleanup = showMonetagAd(handleAdComplete, 30)
+      if (cleanup) cleanupRef.current = cleanup
+    }
+    // For other networks (native SDKs): just use the countdown timer as fallback
   }
 
-  const closeVideoDialog = () => {
+  const handleCloseDialog = () => {
     if (timerRef.current) clearInterval(timerRef.current)
-    setTimerActive(false)
-    setWatchingVideo(null)
+    if (cleanupRef.current) cleanupRef.current()
+    setAdRunning(false)
+    setDialogOpen(false)
+    setActiveSlot(null)
     setShowReward(false)
   }
 
-  // ─── Tasks ─────────────────────────────────────────────────────────────────
+  const resetBatch = () => {
+    setWatchedSlots(new Set())
+    setAllDone(false)
+  }
 
+  // ── Tasks ──
   const fetchTasks = useCallback(async () => {
     if (!telegramId) { setTasksLoading(false); return }
     setTasksLoading(true)
@@ -207,8 +329,7 @@ export function EarnScreen() {
     finally { setCompletingTask(null) }
   }
 
-  // ─── Spin ──────────────────────────────────────────────────────────────────
-
+  // ── Spin ──
   const handleSpin = async () => {
     if (spinning || spinsRemaining <= 0) return
     setSpinning(true)
@@ -227,15 +348,13 @@ export function EarnScreen() {
       } catch {}
     }
     const idx = Math.floor(Math.random() * 8)
-    const target = rotation + 1800 + idx * 45 + Math.random() * 30
-    setRotation(target)
+    setRotation(rotation + 1800 + idx * 45 + Math.random() * 30)
     setSpinsRemaining(p => p - 1)
     setTimeout(() => { setSpinning(false); setWonPrize(wheelPrizes[idx]); setShowPrizeDialog(true) }, 4000)
   }
 
   const completedCount = tasks.filter(t => t.completed).length
-
-  // ─── Render ────────────────────────────────────────────────────────────────
+  const rewardPerSlot = 0.05
 
   return (
     <div className="flex flex-col gap-4 p-4 safe-area-top">
@@ -250,130 +369,85 @@ export function EarnScreen() {
 
         {/* ── Videos Tab ── */}
         <TabsContent value="videos" className="mt-4 space-y-3">
+          {/* Header row */}
           <div className="flex items-center justify-between">
-            <p className="text-sm text-muted-foreground">Watch company videos and earn USDT</p>
+            <p className="text-sm text-muted-foreground">شاهد إعلانات الشركات واكسب USDT</p>
             <Badge variant="outline" className="border-primary text-primary">
-              {watchedIds.size}/{videos.length} watched
+              {watchedSlots.size}/{SLOTS_PER_BATCH} اليوم
             </Badge>
           </div>
 
-          {/* All-batch-watched banner */}
-          {allBatchWatched && videos.length > 0 && (
+          {/* Active network indicator */}
+          {!configLoading && (
+            <div className={cn(
+              "flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium",
+              primaryNetwork
+                ? "bg-green-500/10 text-green-400 border border-green-500/20"
+                : "bg-muted/40 text-muted-foreground border border-border"
+            )}>
+              {primaryNetwork
+                ? <><Wifi className="h-3.5 w-3.5" /><span>{NETWORK_LABELS[primaryNetwork.networkId]?.name ?? primaryNetwork.networkId} · متصل</span></>
+                : <><WifiOff className="h-3.5 w-3.5" /><span>لا توجد شبكة إعلانية · اضبطها من الأدمن</span></>
+              }
+            </div>
+          )}
+
+          {/* All done banner */}
+          {allDone && (
             <Card className="glass-card border-green-500/30 bg-green-500/10">
               <CardContent className="p-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="h-5 w-5 text-green-400 flex-shrink-0" />
-                  <p className="text-sm font-medium text-green-300">
-                    {hasMore ? "تهانينا! شاهدت جميع الفيديوهات. هل تريد المزيد؟" : "شاهدت جميع الفيديوهات! سيتم تدوير القائمة."}
-                  </p>
+                  <p className="text-sm font-medium text-green-300">أنهيت جميع إعلانات اليوم! 🎉</p>
                 </div>
-                <Button
-                  size="sm"
-                  className="primary-gradient flex-shrink-0"
-                  onClick={() => fetchVideos(nextPage, true)}
-                  disabled={refreshing}
-                >
-                  {refreshing ? <RefreshCw className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-                  <span className="ml-1">تجديد</span>
+                <Button size="sm" className="primary-gradient flex-shrink-0" onClick={resetBatch}>
+                  <RefreshCw className="h-4 w-4 mr-1" /> تجديد
                 </Button>
               </CardContent>
             </Card>
           )}
 
-          {videosLoading ? (
-            Array.from({ length: 3 }).map((_, i) => (
+          {/* Slots */}
+          {configLoading ? (
+            Array.from({ length: SLOTS_PER_BATCH }).map((_, i) => (
               <Card key={i} className="glass-card">
                 <CardContent className="p-0">
                   <div className="flex gap-3">
                     <Skeleton className="h-24 w-32 flex-shrink-0 rounded-none" />
                     <div className="flex-1 py-3 pr-3 space-y-2">
-                      <Skeleton className="h-4 w-3/4" />
-                      <Skeleton className="h-3 w-1/2" />
-                      <Skeleton className="h-8 w-24 mt-2" />
+                      <Skeleton className="h-4 w-3/4" /><Skeleton className="h-3 w-1/2" /><Skeleton className="h-8 w-28 mt-2" />
                     </div>
                   </div>
                 </CardContent>
               </Card>
             ))
-          ) : videos.length === 0 ? (
-            <Card className="glass-card">
-              <CardContent className="p-10 text-center">
-                <Play className="h-12 w-12 text-muted-foreground/30 mx-auto mb-3" />
-                <p className="text-muted-foreground font-medium">لا توجد فيديوهات حالياً</p>
-                <p className="text-xs text-muted-foreground/60 mt-1">سيتم إضافة فيديوهات قريباً من قِبَل الأدمن</p>
-              </CardContent>
-            </Card>
           ) : (
-            videos.map((video) => {
-              const isWatched = watchedIds.has(video.id)
-              const thumb = video.youtube_id
-                ? `https://img.youtube.com/vi/${video.youtube_id}/mqdefault.jpg`
-                : null
-              return (
-                <Card key={video.id} className={cn("glass-card overflow-hidden", isWatched && "opacity-60")}>
-                  <CardContent className="p-0">
-                    <div className="flex gap-3">
-                      {/* Thumbnail */}
-                      <div className="relative h-24 w-32 flex-shrink-0 bg-secondary">
-                        {thumb ? (
-                          <img src={thumb} alt={video.title} className="h-full w-full object-cover" />
-                        ) : (
-                          <div className="h-full w-full bg-gradient-to-br from-blue-600 to-purple-600" />
-                        )}
-                        <div className="absolute inset-0 flex items-center justify-center bg-black/30">
-                          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-black/60 backdrop-blur-sm">
-                            {isWatched
-                              ? <CheckCircle2 className="h-5 w-5 text-green-400" />
-                              : <Play className="h-5 w-5 text-white" fill="white" />}
-                          </div>
-                        </div>
-                        <div className="absolute bottom-1 right-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white">
-                          {formatTime(video.duration)}
-                        </div>
-                      </div>
-
-                      {/* Info */}
-                      <div className="flex flex-1 flex-col justify-between py-2 pr-3">
-                        <div>
-                          <h3 className="font-medium text-foreground line-clamp-1">{video.title}</h3>
-                          {video.company && (
-                            <p className="text-xs text-muted-foreground mt-0.5">{video.company}</p>
-                          )}
-                          <p className="mt-1 text-sm font-semibold text-primary">+${video.reward.toFixed(2)} USDT</p>
-                        </div>
-                        <Button
-                          size="sm"
-                          className={cn("w-fit", isWatched ? "bg-green-600 hover:bg-green-600" : "primary-gradient")}
-                          onClick={() => startWatching(video)}
-                          disabled={isWatched}
-                        >
-                          {isWatched ? "تمت المشاهدة" : "شاهد الآن"}
-                        </Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              )
-            })
+            Array.from({ length: SLOTS_PER_BATCH }).map((_, i) => (
+              <AdSlotCard
+                key={i}
+                slotIndex={i}
+                network={primaryNetwork}
+                reward={rewardPerSlot}
+                isWatched={watchedSlots.has(i)}
+                isWatching={activeSlot === i && adRunning}
+                onClick={() => handleWatchSlot(i)}
+              />
+            ))
           )}
 
-          {/* Progress bar */}
-          {videos.length > 0 && (
-            <Card className="glass-card">
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm text-muted-foreground">تقدم الدفعة الحالية</span>
-                  <span className="text-sm font-medium text-foreground">{watchedIds.size}/{videos.length}</span>
-                </div>
-                <Progress value={(watchedIds.size / videos.length) * 100} className="h-2" />
-                {!allBatchWatched && (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    شاهد {videos.length - watchedIds.size} فيديو إضافي لتحميل دفعة جديدة
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-          )}
+          {/* Progress */}
+          <Card className="glass-card">
+            <CardContent className="p-4">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-sm text-muted-foreground">تقدم اليوم</span>
+                <span className="text-sm font-medium text-foreground">{watchedSlots.size}/{SLOTS_PER_BATCH}</span>
+              </div>
+              <Progress value={(watchedSlots.size / SLOTS_PER_BATCH) * 100} className="h-2" />
+              <p className="mt-2 text-xs text-muted-foreground">
+                أكمل {SLOTS_PER_BATCH} إعلانات يومياً لتكسب +${(rewardPerSlot * SLOTS_PER_BATCH).toFixed(2)} USDT
+              </p>
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* ── Tasks Tab ── */}
@@ -384,50 +458,47 @@ export function EarnScreen() {
               <Badge variant="outline" className="border-success text-success">{completedCount}/{tasks.length} done</Badge>
             )}
           </div>
-          {tasksLoading ? (
-            Array.from({ length: 3 }).map((_, i) => (
-              <Card key={i} className="glass-card"><CardContent className="p-4"><Skeleton className="h-12 w-full" /></CardContent></Card>
-            ))
-          ) : tasks.length === 0 ? (
-            <Card className="glass-card">
-              <CardContent className="p-8 text-center">
-                <Gift className="h-12 w-12 text-muted-foreground/30 mx-auto mb-3" />
-                <p className="text-muted-foreground">No tasks available right now</p>
-              </CardContent>
-            </Card>
-          ) : (
-            tasks.map((task) => {
-              const Icon = iconMap[task.icon] ?? Gift
-              return (
-                <Card key={task.id} className={cn("glass-card", task.completed && "opacity-60")}>
-                  <CardContent className="p-4">
-                    <div className="flex items-center gap-3">
-                      <div className={cn("flex h-10 w-10 items-center justify-center rounded-full", task.completed ? "bg-success/20" : "bg-primary/20")}>
-                        <Icon className={cn("h-5 w-5", task.completed ? "text-success" : "text-primary")} />
-                      </div>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-medium text-foreground">{task.title}</h3>
-                          {task.completed && <CheckCircle2 className="h-4 w-4 text-success" />}
+          {tasksLoading
+            ? Array.from({ length: 3 }).map((_, i) => (
+                <Card key={i} className="glass-card"><CardContent className="p-4"><Skeleton className="h-12 w-full" /></CardContent></Card>
+              ))
+            : tasks.length === 0
+            ? (
+              <Card className="glass-card">
+                <CardContent className="p-8 text-center">
+                  <Gift className="h-12 w-12 text-muted-foreground/30 mx-auto mb-3" />
+                  <p className="text-muted-foreground">No tasks available right now</p>
+                </CardContent>
+              </Card>
+            )
+            : tasks.map((task) => {
+                const Icon = iconMap[task.icon] ?? Gift
+                return (
+                  <Card key={task.id} className={cn("glass-card", task.completed && "opacity-60")}>
+                    <CardContent className="p-4">
+                      <div className="flex items-center gap-3">
+                        <div className={cn("flex h-10 w-10 items-center justify-center rounded-full", task.completed ? "bg-success/20" : "bg-primary/20")}>
+                          <Icon className={cn("h-5 w-5", task.completed ? "text-success" : "text-primary")} />
                         </div>
-                        <p className="text-sm font-semibold text-primary">+${task.reward.toFixed(2)} USDT</p>
+                        <div className="flex-1">
+                          <div className="flex items-center gap-2">
+                            <h3 className="font-medium text-foreground">{task.title}</h3>
+                            {task.completed && <CheckCircle2 className="h-4 w-4 text-success" />}
+                          </div>
+                          <p className="text-sm font-semibold text-primary">+${task.reward.toFixed(2)} USDT</p>
+                        </div>
+                        <Button size="sm" variant={task.completed ? "secondary" : "default"}
+                          className={cn(!task.completed && "primary-gradient")}
+                          disabled={task.completed || completingTask === task.id}
+                          onClick={() => handleStartTask(task)}>
+                          {task.completed ? "Done" : completingTask === task.id ? "..." : "Start"}
+                          {!task.completed && completingTask !== task.id && <ExternalLink className="ml-1 h-3 w-3" />}
+                        </Button>
                       </div>
-                      <Button
-                        size="sm"
-                        variant={task.completed ? "secondary" : "default"}
-                        className={cn(!task.completed && "primary-gradient")}
-                        disabled={task.completed || completingTask === task.id}
-                        onClick={() => handleStartTask(task)}
-                      >
-                        {task.completed ? "Done" : completingTask === task.id ? "..." : "Start"}
-                        {!task.completed && completingTask !== task.id && <ExternalLink className="ml-1 h-3 w-3" />}
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              )
-            })
-          )}
+                    </CardContent>
+                  </Card>
+                )
+              })}
         </TabsContent>
 
         {/* ── Spin Tab ── */}
@@ -438,14 +509,18 @@ export function EarnScreen() {
               <p className="text-sm text-muted-foreground mb-6">Spin to win up to $10 USDT!</p>
               <div className="relative mb-6">
                 <div className="absolute -inset-3 rounded-full bg-gradient-to-r from-amber-500/30 via-yellow-400/20 to-amber-500/30 blur-xl animate-pulse" />
-                <div className="absolute -inset-4 rounded-full border-4 border-amber-400/50" style={{ boxShadow: "0 0 20px rgba(251,191,36,0.4),inset 0 0 20px rgba(251,191,36,0.1)" }}>
+                <div className="absolute -inset-4 rounded-full border-4 border-amber-400/50"
+                  style={{ boxShadow: "0 0 20px rgba(251,191,36,.4),inset 0 0 20px rgba(251,191,36,.1)" }}>
                   {Array.from({ length: 16 }).map((_, i) => (
-                    <div key={i} className={cn("absolute w-2.5 h-2.5 rounded-full", spinning ? i % 2 === 0 ? "bg-yellow-300 shadow-[0_0_8px_rgba(253,224,71,0.9)]" : "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.9)]" : "bg-yellow-400 shadow-[0_0_6px_rgba(250,204,21,0.8)]")}
+                    <div key={i}
+                      className={cn("absolute w-2.5 h-2.5 rounded-full",
+                        spinning ? i % 2 === 0 ? "bg-yellow-300 shadow-[0_0_8px_rgba(253,224,71,.9)]" : "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,.9)]"
+                        : "bg-yellow-400 shadow-[0_0_6px_rgba(250,204,21,.8)]")}
                       style={{ left: "50%", top: "50%", transform: `rotate(${i * 22.5}deg) translateY(-140px) translateX(-50%)` }} />
                   ))}
                 </div>
                 <div className="relative h-64 w-64 rounded-full transition-transform ease-out"
-                  style={{ transform: `rotate(${rotation}deg)`, transitionDuration: spinning ? "4000ms" : "0ms", transitionTimingFunction: "cubic-bezier(0.17,0.67,0.12,0.99)", boxShadow: "0 0 0 6px #1a1a2e,0 0 0 8px rgba(251,191,36,0.6),0 0 30px rgba(251,191,36,0.3),inset 0 0 30px rgba(0,0,0,0.3)" }}>
+                  style={{ transform: `rotate(${rotation}deg)`, transitionDuration: spinning ? "4000ms" : "0ms", transitionTimingFunction: "cubic-bezier(.17,.67,.12,.99)", boxShadow: "0 0 0 6px #1a1a2e,0 0 0 8px rgba(251,191,36,.6),0 0 30px rgba(251,191,36,.3),inset 0 0 30px rgba(0,0,0,.3)" }}>
                   <svg viewBox="0 0 200 200" className="absolute inset-0 w-full h-full">
                     {wheelPrizes.map((prize, i) => {
                       const colors = [
@@ -454,13 +529,10 @@ export function EarnScreen() {
                         { bg: "#f59e0b", text: "#fff" }, { bg: "#1e1e32", text: "#fbbf24" },
                         { bg: "#8b5cf6", text: "#fff" }, { bg: "#1e1e32", text: "#fbbf24" },
                       ]
-                      const angle = i * 45
-                      const s = (angle - 90) * Math.PI / 180, e = (angle + 45 - 90) * Math.PI / 180
+                      const a = i * 45, s = (a - 90) * Math.PI / 180, e = (a + 45 - 90) * Math.PI / 180
                       const x1 = 100 + 100 * Math.cos(s), y1 = 100 + 100 * Math.sin(s)
                       const x2 = 100 + 100 * Math.cos(e), y2 = 100 + 100 * Math.sin(e)
-                      const ta = angle + 22.5
-                      const tx = 100 + 65 * Math.cos((ta - 90) * Math.PI / 180)
-                      const ty = 100 + 65 * Math.sin((ta - 90) * Math.PI / 180)
+                      const ta = a + 22.5, tx = 100 + 65 * Math.cos((ta - 90) * Math.PI / 180), ty = 100 + 65 * Math.sin((ta - 90) * Math.PI / 180)
                       return (
                         <g key={i}>
                           <path d={`M100,100 L${x1},${y1} A100,100 0 0,1 ${x2},${y2} Z`} fill={colors[i].bg} stroke="#2a2a4a" strokeWidth="1" />
@@ -469,14 +541,14 @@ export function EarnScreen() {
                       )
                     })}
                   </svg>
-                  <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full bg-gradient-to-br from-amber-400 via-yellow-500 to-amber-600 flex items-center justify-center" style={{ boxShadow: "0 4px 15px rgba(251,191,36,0.5)" }}>
+                  <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-16 h-16 rounded-full bg-gradient-to-br from-amber-400 via-yellow-500 to-amber-600 flex items-center justify-center" style={{ boxShadow: "0 4px 15px rgba(251,191,36,.5)" }}>
                     <div className="w-12 h-12 rounded-full bg-gradient-to-br from-yellow-300 to-amber-500 flex items-center justify-center">
                       <span className="text-amber-900 font-bold text-xs">SPIN</span>
                     </div>
                   </div>
                 </div>
                 <div className="absolute -top-1 left-1/2 -translate-x-1/2 z-20">
-                  <div className="w-0 h-0" style={{ borderLeft: "14px solid transparent", borderRight: "14px solid transparent", borderTop: "28px solid #fbbf24", filter: "drop-shadow(0 2px 4px rgba(0,0,0,0.4))" }} />
+                  <div className="w-0 h-0" style={{ borderLeft: "14px solid transparent", borderRight: "14px solid transparent", borderTop: "28px solid #fbbf24", filter: "drop-shadow(0 2px 4px rgba(0,0,0,.4))" }} />
                 </div>
               </div>
               <div className="flex items-center gap-2 mb-4">
@@ -492,68 +564,76 @@ export function EarnScreen() {
         </TabsContent>
       </Tabs>
 
-      {/* ── Video Player Dialog ── */}
-      <Dialog open={!!watchingVideo} onOpenChange={(open) => !open && closeVideoDialog()}>
-        <DialogContent className="glass-card border-primary/20 p-0 max-w-md overflow-hidden">
+      {/* ── Ad Player Dialog ── */}
+      <Dialog open={dialogOpen} onOpenChange={(open) => !open && handleCloseDialog()}>
+        <DialogContent className="glass-card border-primary/20 p-0 max-w-sm overflow-hidden">
           <DialogHeader className="sr-only">
-            <DialogTitle>مشاهدة الفيديو</DialogTitle>
-            <DialogDescription>شاهد الفيديو كاملاً لتحصل على مكافأتك</DialogDescription>
+            <DialogTitle>مشاهدة الإعلان</DialogTitle>
+            <DialogDescription>شاهد الإعلان لتحصل على مكافأتك</DialogDescription>
           </DialogHeader>
 
-          {watchingVideo && (
-            <>
-              {/* Video area */}
-              <div className="relative w-full" style={{ paddingTop: "56.25%" }}>
-                {showReward ? (
-                  <div className="absolute inset-0 bg-gradient-to-br from-green-900 to-green-800 flex flex-col items-center justify-center">
-                    <div className="h-20 w-20 rounded-full bg-green-500/30 flex items-center justify-center mb-4 animate-in zoom-in duration-300">
-                      <CheckCircle2 className="h-12 w-12 text-green-400" />
-                    </div>
-                    <p className="text-2xl font-bold text-white mb-1">تم ربح المكافأة!</p>
-                    <p className="text-3xl font-bold text-green-400">+${earnedAmount.toFixed(2)} USDT</p>
+          {showReward ? (
+            /* Reward screen */
+            <div className="flex flex-col items-center justify-center py-12 px-6 bg-gradient-to-b from-green-900/50 to-background">
+              <div className="h-20 w-20 rounded-full bg-green-500/20 flex items-center justify-center mb-4 animate-in zoom-in duration-300">
+                <CheckCircle2 className="h-12 w-12 text-green-400" />
+              </div>
+              <p className="text-2xl font-bold text-white mb-1">تم ربح المكافأة!</p>
+              <p className="text-3xl font-bold text-green-400">+${rewardPerSlot.toFixed(2)} USDT</p>
+            </div>
+          ) : (
+            /* Ad playing screen */
+            <div className="flex flex-col">
+              {/* Network header */}
+              {primaryNetwork && (
+                <div className={cn(
+                  "flex items-center gap-3 px-5 py-4 bg-gradient-to-r",
+                  NETWORK_LABELS[primaryNetwork.networkId]?.color ?? "from-blue-700 to-purple-700"
+                )}>
+                  <span className="text-3xl">{NETWORK_LABELS[primaryNetwork.networkId]?.logo ?? "📺"}</span>
+                  <div>
+                    <p className="font-semibold text-white">{NETWORK_LABELS[primaryNetwork.networkId]?.name ?? primaryNetwork.networkId}</p>
+                    <p className="text-xs text-white/70">إعلان مدفوع · شاهد حتى النهاية</p>
                   </div>
-                ) : watchingVideo.youtube_id ? (
-                  <YoutubeEmbed videoId={watchingVideo.youtube_id} autoplay />
-                ) : (
-                  <div className="absolute inset-0 bg-gradient-to-br from-blue-700 to-purple-700 flex flex-col items-center justify-center">
-                    <Play className="h-16 w-16 text-white mb-3" fill="white" />
-                    <p className="text-white font-semibold">{watchingVideo.title}</p>
-                  </div>
-                )}
-
-                {/* Close button */}
-                {!showReward && (
-                  <button onClick={closeVideoDialog}
-                    className="absolute top-2 right-2 z-10 p-1.5 rounded-full bg-black/60 hover:bg-black/80 transition-colors">
+                  <button onClick={handleCloseDialog}
+                    className="ml-auto p-1.5 rounded-full bg-black/30 hover:bg-black/50 transition-colors">
                     <X className="h-4 w-4 text-white" />
                   </button>
-                )}
-
-                {/* Countdown badge */}
-                {!showReward && (
-                  <div className="absolute bottom-2 left-2 px-3 py-1 rounded-full bg-black/70 text-white text-sm font-medium">
-                    {formatTime(timeRemaining)}
-                  </div>
-                )}
-              </div>
-
-              {/* Progress bar + info */}
-              {!showReward && (
-                <div className="p-4">
-                  <div className="flex items-center justify-between mb-2 text-xs text-muted-foreground">
-                    <span>{watchingVideo.company || watchingVideo.title}</span>
-                    <span className="text-primary font-semibold">+${watchingVideo.reward.toFixed(2)} USDT</span>
-                  </div>
-                  <Progress
-                    value={((watchingVideo.duration - timeRemaining) / watchingVideo.duration) * 100}
-                    className="h-2"
-                  />
-                  <p className="mt-2 text-xs text-muted-foreground text-center">
-                    سيتم احتساب المكافأة عند انتهاء العداد · {formatTime(timeRemaining)} متبقية
-                  </p>
                 </div>
               )}
-            </>
+
+              {/* Ad content area */}
+              <div className="flex flex-col items-center justify-center py-10 px-6 gap-4">
+                {/* Animated ad indicator */}
+                <div className="relative">
+                  <div className="h-20 w-20 rounded-full bg-primary/10 flex items-center justify-center">
+                    <Play className="h-10 w-10 text-primary" fill="currentColor" />
+                  </div>
+                  <div className="absolute inset-0 rounded-full border-4 border-primary/30 animate-ping" />
+                </div>
+                <p className="text-center text-sm text-muted-foreground">
+                  الإعلان يعمل في الخلفية...
+                </p>
+
+                {/* Countdown */}
+                <div className="flex flex-col items-center gap-1">
+                  <span className="text-4xl font-bold text-primary tabular-nums">
+                    {formatTime(timeRemaining)}
+                  </span>
+                  <span className="text-xs text-muted-foreground">متبقية للمكافأة</span>
+                </div>
+
+                {/* Progress bar */}
+                <Progress
+                  value={((30 - timeRemaining) / 30) * 100}
+                  className="h-2 w-full"
+                />
+
+                <p className="text-xs text-muted-foreground text-center">
+                  ستحصل على <span className="text-primary font-semibold">+${rewardPerSlot.toFixed(2)} USDT</span> عند انتهاء العداد
+                </p>
+              </div>
+            </div>
           )}
         </DialogContent>
       </Dialog>
@@ -561,10 +641,7 @@ export function EarnScreen() {
       {/* ── Prize Dialog ── */}
       <Dialog open={showPrizeDialog} onOpenChange={setShowPrizeDialog}>
         <DialogContent className="glass-card border-primary/20 text-center">
-          <DialogHeader className="sr-only">
-            <DialogTitle>Prize Won</DialogTitle>
-            <DialogDescription>You won a prize</DialogDescription>
-          </DialogHeader>
+          <DialogHeader className="sr-only"><DialogTitle>Prize</DialogTitle><DialogDescription>You won</DialogDescription></DialogHeader>
           <div className="flex flex-col items-center py-6">
             <div className="h-20 w-20 rounded-full bg-green-500/20 flex items-center justify-center mb-4 animate-bounce">
               <Gift className="h-12 w-12 text-green-400" />
@@ -576,13 +653,10 @@ export function EarnScreen() {
         </DialogContent>
       </Dialog>
 
-      {/* ── Task Completed Dialog ── */}
+      {/* ── Task Completed ── */}
       <Dialog open={taskCompletedDialog} onOpenChange={setTaskCompletedDialog}>
         <DialogContent className="glass-card border-primary/20 text-center">
-          <DialogHeader className="sr-only">
-            <DialogTitle>Task Completed</DialogTitle>
-            <DialogDescription>You completed a task</DialogDescription>
-          </DialogHeader>
+          <DialogHeader className="sr-only"><DialogTitle>Task Done</DialogTitle><DialogDescription>Task completed</DialogDescription></DialogHeader>
           <div className="flex flex-col items-center py-6">
             <div className="h-20 w-20 rounded-full bg-green-500/20 flex items-center justify-center mb-4">
               <CheckCircle2 className="h-12 w-12 text-green-400" />
