@@ -402,6 +402,20 @@ export function EarnScreen() {
   const isActiveAndNotReady = miningStatus?.isActive && !miningStatus?.isReady
 
   // ── Spin ──
+  // Calculate exact rotation to land pointer on the CENTER of the winning segment
+  const spinToIndex = useCallback((idx: number) => {
+    // Each segment is 45°. Segment i center is at (i * 45 + 22.5)° from 12 o'clock.
+    // We need: (finalRotation) % 360 === (idx * 45 + 22.5)
+    const targetAngle = idx * 45 + 22.5
+    setRotation(prev => {
+      const currentAngle = prev % 360
+      let delta = targetAngle - currentAngle
+      if (delta < 0) delta += 360
+      // Add 5 full rotations (1800°) so the spin feels satisfying, then land exactly on target
+      return prev + 1800 + delta
+    })
+  }, [])
+
   const handleSpin = async () => {
     const currentSpins = spinsRemaining ?? 0
     if (spinning || currentSpins <= 0) return
@@ -410,12 +424,13 @@ export function EarnScreen() {
       const res = await fetch("/api/rewards/spin", { method:"POST", headers: authHeaders as HeadersInit })
       const data = await res.json()
       if (data.success) {
-        const idx = data.prizeIndex ?? Math.floor(Math.random() * 8)
-        setRotation(r => r + 1800 + idx * 45 + Math.random() * 30)
+        const idx: number = data.prizeIndex ?? Math.floor(Math.random() * 8)
+        spinToIndex(idx)
         setSpinsRemaining(data.spinsRemaining ?? currentSpins - 1)
         setTimeout(() => {
           setSpinning(false)
-          setWonPrize(`$${Number(data.prize).toFixed(2)}`)
+          // Prize label from wheel array at the exact index
+          setWonPrize(wheelPrizes[idx] ?? `$${Number(data.prize).toFixed(2)}`)
           setShowPrizeDialog(true)
           refreshWallet()
         }, 4000)
@@ -428,7 +443,7 @@ export function EarnScreen() {
     } catch {}
     // Offline fallback
     const idx = Math.floor(Math.random() * 8)
-    setRotation(r => r + 1800 + idx * 45 + Math.random() * 30)
+    spinToIndex(idx)
     setSpinsRemaining(p => Math.max(0, (p ?? 1) - 1))
     setTimeout(() => { setSpinning(false); setWonPrize(wheelPrizes[idx]); setShowPrizeDialog(true) }, 4000)
   }
