@@ -252,7 +252,7 @@ export function EarnScreen() {
   // ── Spin state ──
   const [spinning, setSpinning] = useState(false)
   const [rotation, setRotation] = useState(0)
-  const [spinsRemaining, setSpinsRemaining] = useState(3)
+  const [spinsRemaining, setSpinsRemaining] = useState<number | null>(null)
   const [wonPrize, setWonPrize] = useState<string | null>(null)
   const [showPrizeDialog, setShowPrizeDialog] = useState(false)
 
@@ -277,7 +277,18 @@ export function EarnScreen() {
     setConfigLoading(false)
   }, [])
 
+  // ── Fetch real spin count ──
+  const fetchSpinCount = useCallback(async () => {
+    if (!telegramId) { setSpinsRemaining(3); return }
+    try {
+      const res = await fetch("/api/rewards/spin", { headers: authHeaders })
+      const data = await res.json()
+      setSpinsRemaining(data.spinsRemaining ?? 3)
+    } catch { setSpinsRemaining(3) }
+  }, [telegramId, authHeaders])
+
   useEffect(() => { fetchAdConfig() }, [fetchAdConfig])
+  useEffect(() => { fetchSpinCount() }, [fetchSpinCount])
   useEffect(() => { if (watchedSlots.size >= SLOTS_PER_BATCH) setAllDone(true) }, [watchedSlots])
 
   // ── Ad timer ──
@@ -392,24 +403,33 @@ export function EarnScreen() {
 
   // ── Spin ──
   const handleSpin = async () => {
-    if (spinning || spinsRemaining <= 0) return
+    const currentSpins = spinsRemaining ?? 0
+    if (spinning || currentSpins <= 0) return
     setSpinning(true)
-    if (telegramId) {
-      try {
-        const res = await fetch("/api/rewards/spin", { method:"POST", headers: authHeaders })
-        const data = await res.json()
-        if (data.success) {
-          const idx = data.prizeIndex ?? Math.floor(Math.random() * 8)
-          setRotation(r => r + 1800 + idx*45 + Math.random()*30)
-          setSpinsRemaining(data.spinsRemaining ?? spinsRemaining - 1)
-          setTimeout(() => { setSpinning(false); setWonPrize(`$${data.prize.toFixed(2)}`); setShowPrizeDialog(true); refreshWallet() }, 4000)
-          return
-        }
-      } catch {}
-    }
+    try {
+      const res = await fetch("/api/rewards/spin", { method:"POST", headers: authHeaders as HeadersInit })
+      const data = await res.json()
+      if (data.success) {
+        const idx = data.prizeIndex ?? Math.floor(Math.random() * 8)
+        setRotation(r => r + 1800 + idx * 45 + Math.random() * 30)
+        setSpinsRemaining(data.spinsRemaining ?? currentSpins - 1)
+        setTimeout(() => {
+          setSpinning(false)
+          setWonPrize(`$${Number(data.prize).toFixed(2)}`)
+          setShowPrizeDialog(true)
+          refreshWallet()
+        }, 4000)
+        return
+      } else if (data.error === "No spins remaining today") {
+        setSpinsRemaining(0)
+        setSpinning(false)
+        return
+      }
+    } catch {}
+    // Offline fallback
     const idx = Math.floor(Math.random() * 8)
-    setRotation(r => r + 1800 + idx*45 + Math.random()*30)
-    setSpinsRemaining(p => p - 1)
+    setRotation(r => r + 1800 + idx * 45 + Math.random() * 30)
+    setSpinsRemaining(p => Math.max(0, (p ?? 1) - 1))
     setTimeout(() => { setSpinning(false); setWonPrize(wheelPrizes[idx]); setShowPrizeDialog(true) }, 4000)
   }
 
@@ -568,6 +588,19 @@ export function EarnScreen() {
             </Card>
           )}
 
+          {/* Guest notice */}
+          {!telegramId && (
+            <Card className="glass-card border-yellow-500/30 bg-yellow-500/10">
+              <CardContent className="p-4 flex items-center gap-3">
+                <span className="text-2xl">⚠️</span>
+                <div>
+                  <p className="font-bold text-yellow-300 text-sm">افتح التطبيق من Telegram</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">يجب تسجيل الدخول عبر Telegram لبدء التعدين</p>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Active mining widget */}
           {miningStatus?.isActive && (
             <ActiveMiningWidget
@@ -722,11 +755,13 @@ export function EarnScreen() {
               </div>
               <div className="flex items-center gap-2 mb-4">
                 <Gift className="h-5 w-5 text-amber-400"/>
-                <span className="text-sm text-muted-foreground">{spinsRemaining} spins remaining today</span>
+                <span className="text-sm text-muted-foreground">
+                  {spinsRemaining === null ? "جارٍ التحميل..." : `${spinsRemaining} spins remaining today`}
+                </span>
               </div>
-              <Button onClick={handleSpin} disabled={spinning||spinsRemaining<=0}
+              <Button onClick={handleSpin} disabled={spinning || (spinsRemaining ?? 0) <= 0 || spinsRemaining === null}
                 className="h-12 w-full text-lg font-semibold bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-500 hover:from-amber-600 hover:via-yellow-600 hover:to-amber-600 text-amber-950 shadow-lg shadow-amber-500/30">
-                {spinning?"Spinning...":spinsRemaining<=0?"No Spins Left":"Spin Now"}
+                {spinning ? "Spinning..." : spinsRemaining === null ? "Loading..." : (spinsRemaining ?? 0) <= 0 ? "No Spins Left" : "Spin Now"}
               </Button>
             </CardContent>
           </Card>
