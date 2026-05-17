@@ -1,4 +1,4 @@
-import { getConfig, setConfig } from "./config-store"
+import { getConfigValue, setConfigValue } from "./config-store"
 
 export interface UserWallet {
   balance: number
@@ -22,17 +22,16 @@ export interface StoredUser {
 }
 
 function getUsersStore(): Record<string, StoredUser> {
-  const raw = getConfig("users_store")
+  const raw = getConfigValue("users_store")
   if (raw) { try { return JSON.parse(raw) } catch {} }
   return {}
 }
 
 function saveUsersStore(store: Record<string, StoredUser>) {
-  setConfig("users_store", JSON.stringify(store))
+  setConfigValue("users_store", JSON.stringify(store))
 }
 
 export async function getUserByTelegramId(telegramId: string): Promise<StoredUser | null> {
-  // Try Supabase first
   try {
     const { getSupabaseAdmin } = await import("./supabase-server")
     const supabase = getSupabaseAdmin()
@@ -43,14 +42,11 @@ export async function getUserByTelegramId(telegramId: string): Promise<StoredUse
       .single()
     if (data) return data as StoredUser
   } catch {}
-
-  // Fallback to local store
   const store = getUsersStore()
   return store[telegramId] ?? null
 }
 
 export async function creditUserBalance(telegramId: string, amount: number): Promise<boolean> {
-  // Try Supabase first
   try {
     const { getSupabaseAdmin } = await import("./supabase-server")
     const supabase = getSupabaseAdmin()
@@ -77,8 +73,6 @@ export async function creditUserBalance(telegramId: string, amount: number): Pro
       }
     }
   } catch {}
-
-  // Fallback: local store
   const store = getUsersStore()
   if (store[telegramId]?.wallets) {
     store[telegramId].wallets!.balance += amount

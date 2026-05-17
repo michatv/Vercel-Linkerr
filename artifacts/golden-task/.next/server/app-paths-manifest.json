@@ -1,3 +1,4 @@
 {
+  "/api/mining/route": "app/api/mining/route.js",
   "/page": "app/page.js"
 }
