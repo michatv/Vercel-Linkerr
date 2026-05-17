@@ -117,6 +117,7 @@ const sidebarItems = [
   { icon: BarChart3, label: "Analytics", id: "analytics" },
   { icon: PlayCircle, label: "Videos", id: "videos" },
   { icon: PlayCircle, label: "Ad Networks", id: "adnetworks" },
+  { icon: PlayCircle, label: "Mining",     id: "mining" },
   { icon: Settings, label: "Settings", id: "settings" },
 ]
 
@@ -440,6 +441,7 @@ export default function AdminPanel() {
           {activeSection === "analytics" && <AnalyticsContent users={users} withdrawals={withdrawals} />}
           {activeSection === "videos" && <VideosContent showNotification={showNotification} />}
           {activeSection === "adnetworks" && <AdNetworksContent />}
+          {activeSection === "mining" && <MiningAdminContent showNotification={showNotification} />}
           {activeSection === "settings" && <SettingsContent settings={settings} onUpdateSettings={updateSettings} onChangePassword={async (cur, nw) => {
             const res = await fetch("/api/admin/change-password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ currentPassword: cur, newPassword: nw }) })
             const d = await res.json()
@@ -2135,6 +2137,105 @@ function AdNetworksContent() {
             </div>
           </div>
           <Button className="primary-gradient">Save Reward Settings</Button>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+function MiningAdminContent({ showNotification }: { showNotification: (type: "success" | "error", message: string) => void }) {
+  const defaultRates = { basic: 1, silver: 2, gold: 3.5, diamond: 5, ultimate_4: 7, ultimate_5: 10 }
+  const [rates, setRates] = useState<Record<string, number>>(defaultRates)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    fetch("/api/admin/mining")
+      .then(r => r.json())
+      .then(d => { if (d.rates) setRates(d.rates) })
+      .catch(() => {})
+  }, [])
+
+  const handleSave = async () => {
+    setSaving(true)
+    try {
+      const res = await fetch("/api/admin/mining", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rates }),
+      })
+      const d = await res.json()
+      if (d.success) showNotification("success", "Mining rates saved!")
+      else showNotification("error", "Failed to save")
+    } catch { showNotification("error", "Failed to save") }
+    setSaving(false)
+  }
+
+  const plans = [
+    { key: "basic",     label: "⛏️ Basic Mining",   vip: "VIP 0+", color: "text-gray-400" },
+    { key: "silver",    label: "🥈 Silver Mining",   vip: "VIP 1+", color: "text-blue-400" },
+    { key: "gold",      label: "🥇 Gold Mining",     vip: "VIP 2+", color: "text-yellow-400" },
+    { key: "diamond",   label: "💎 Diamond Mining",  vip: "VIP 3+", color: "text-cyan-400" },
+    { key: "ultimate_4",label: "🚀 Ultimate (VIP 4)",vip: "VIP 4",  color: "text-purple-400" },
+    { key: "ultimate_5",label: "🚀 Ultimate (VIP 5)",vip: "VIP 5",  color: "text-pink-400" },
+  ]
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h3 className="text-lg font-semibold">Mining Rates</h3>
+          <p className="text-sm text-muted-foreground">Set daily profit percentages per VIP level</p>
+        </div>
+        <Button className="primary-gradient" onClick={handleSave} disabled={saving}>
+          {saving ? "Saving..." : "Save Rates"}
+        </Button>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        {plans.map(p => (
+          <Card key={p.key} className="glass-card">
+            <CardContent className="p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className={cn("font-semibold", p.color)}>{p.label}</p>
+                  <p className="text-xs text-muted-foreground">{p.vip}</p>
+                </div>
+                <Badge variant="outline" className="border-primary/40 text-primary">
+                  {rates[p.key] ?? 0}% / day
+                </Badge>
+              </div>
+              <div className="flex items-center gap-3">
+                <Input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  value={rates[p.key] ?? 0}
+                  onChange={e => setRates(prev => ({ ...prev, [p.key]: parseFloat(e.target.value) || 0 }))}
+                  className="bg-secondary/50 h-9"
+                />
+                <span className="text-muted-foreground text-sm flex-shrink-0">% daily</span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-secondary overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-primary to-purple-500"
+                  style={{ width: `${Math.min(((rates[p.key] ?? 0) / 10) * 100, 100)}%` }}
+                />
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      <Card className="glass-card border-primary/20">
+        <CardContent className="p-4">
+          <p className="text-sm font-semibold text-foreground mb-2">📊 كيف تُحسب الأرباح</p>
+          <ul className="text-xs text-muted-foreground space-y-1">
+            <li>• كل دورة تعدين = 8 ساعات</li>
+            <li>• الربح = الرصيد × (النسبة ÷ 100) × (8 ÷ 24)</li>
+            <li>• الحد الأدنى للربح = $0.001 لكل دورة</li>
+            <li>• المستخدم يحصل على النسبة بناءً على مستوى VIP + الخطة المختارة</li>
+          </ul>
         </CardContent>
       </Card>
     </div>
