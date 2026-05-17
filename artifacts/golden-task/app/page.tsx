@@ -1,22 +1,22 @@
 "use client"
 
 import { useState } from "react"
-import { Home, Pickaxe, Wallet, Users, User } from "lucide-react"
+import { Home, Coins, Wallet, Users, User } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { HomeScreen } from "@/components/screens/home-screen"
-import { MiningScreen } from "@/components/screens/mining-screen"
+import { EarnScreen } from "@/components/screens/earn-screen"
 import { WalletScreen } from "@/components/screens/wallet-screen"
 import { ReferralsScreen } from "@/components/screens/referrals-screen"
 import { ProfileScreen } from "@/components/screens/profile-screen"
 
-type Tab = "home" | "mining" | "wallet" | "referrals" | "profile"
+type Tab = "home" | "earn" | "wallet" | "referrals" | "profile"
 
 const tabs = [
-  { id: "home"     as Tab, label: "Home",      icon: Home },
-  { id: "mining"   as Tab, label: "Mining",     icon: Pickaxe },
-  { id: "wallet"   as Tab, label: "Wallet",     icon: Wallet },
-  { id: "referrals"as Tab, label: "Referrals",  icon: Users },
-  { id: "profile"  as Tab, label: "Profile",    icon: User },
+  { id: "home"      as Tab, label: "Home",      icon: Home },
+  { id: "earn"      as Tab, label: "Earn",       icon: Coins },
+  { id: "wallet"    as Tab, label: "Wallet",     icon: Wallet },
+  { id: "referrals" as Tab, label: "Referrals",  icon: Users },
+  { id: "profile"   as Tab, label: "Profile",    icon: User },
 ]
 
 export default function GoldenTaskApp() {
@@ -30,12 +30,12 @@ export default function GoldenTaskApp() {
 
   const renderScreen = () => {
     switch (activeTab) {
-      case "home":      return <HomeScreen onNavigateToEarn={() => setActiveTab("mining")} />
-      case "mining":    return <MiningScreen />
+      case "home":      return <HomeScreen onNavigateToEarn={() => setActiveTab("earn")} />
+      case "earn":      return <EarnScreen />
       case "wallet":    return <WalletScreen initialAction={walletAction} onActionHandled={() => setWalletAction(null)} />
       case "referrals": return <ReferralsScreen />
       case "profile":   return <ProfileScreen onNavigateToDeposit={navigateToDeposit} />
-      default:          return <HomeScreen onNavigateToEarn={() => setActiveTab("mining")} />
+      default:          return <HomeScreen onNavigateToEarn={() => setActiveTab("earn")} />
     }
   }
 
@@ -45,7 +45,6 @@ export default function GoldenTaskApp() {
         {renderScreen()}
       </main>
 
-      {/* Bottom Navigation */}
       <nav className="fixed bottom-0 left-0 right-0 z-50 glass-card safe-area-bottom">
         <div className="mx-auto flex max-w-lg items-center justify-around px-2 py-2">
           {tabs.map((tab) => {
